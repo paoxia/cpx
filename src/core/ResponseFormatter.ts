@@ -1,4 +1,5 @@
 import type { CommandResult, CommandSource } from './types';
+import { prefixMarkdownStatus } from './MessageMarkdown';
 
 export interface FormattedMessage {
   msgtype: string;
@@ -23,7 +24,7 @@ export class ResponseFormatter {
   /** 钉钉 markdown 消息 */
   private formatDingTalk(result: CommandResult): FormattedMessage {
     const icon = result.success ? '✅' : '❌';
-    let text = `${icon} ${result.message}`;
+    let text = prefixMarkdownStatus(icon, result.message);
     if (result.prUrl) {
       text += `\n\n**PR 链接**: [${result.prUrl}](${result.prUrl})`;
     }
@@ -42,7 +43,7 @@ export class ResponseFormatter {
   /** 飞书富文本消息 */
   private formatFeishu(result: CommandResult): FormattedMessage {
     const icon = result.success ? '✅' : '❌';
-    let text = `${icon} ${result.message}`;
+    let text = prefixMarkdownStatus(icon, result.message);
     if (result.prUrl) {
       text += `\n\nPR 链接: ${result.prUrl}`;
     }

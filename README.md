@@ -7,29 +7,31 @@
 
 ## 中文介绍
 
-cpx 是一个面向个人开发者和小团队的自托管 AI 开发控制台。它把 Codex、GitHub、飞书与钉钉连接在同一个工作流中：你可以在浏览器或手机聊天里提交开发需求，cpx 会创建隔离的 Git 工作区，调用 Codex 完成修改，并按需推送分支、创建 Pull Request。
+cpx 是一个面向个人开发者和小团队的自托管 AI 开发控制台。你可以在浏览器里打开工作区交给 Codex 处理，再从飞书或钉钉私聊续接同一个会话。独立的 GitHub 开发任务使用隔离的 Git worktree，可按任务要求推送分支、创建 Pull Request。
 
 飞书和钉钉使用官方 WebSocket/Stream 长连接，NAS 只需能够出站访问网络，不需要公网 IP、HTTP 回调或固定群机器人 Webhook。Codex 可直接在页面登录；页面读取登录账号在 Codex `/model` 中看到的同一模型目录，并可把模型与其支持的推理强度保存为多套配置。项目专门提供不依赖 SSH 的极空间 Docker 部署与更新流程。
 
 ## English introduction
 
-cpx is a self-hosted AI development console for individual developers and small teams. It brings Codex, GitHub, Feishu, and DingTalk into one workflow: submit a coding request from the browser or your phone, let cpx create an isolated Git workspace and run Codex, then optionally push a branch and open a Pull Request.
+cpx is a self-hosted AI development console for individual developers and small teams. Start a Codex session in a browser workspace and pick it up later in a Feishu or DingTalk direct message. Dedicated GitHub development tasks run in isolated Git worktrees and can push branches or open pull requests when requested.
 
 Feishu and DingTalk use their official WebSocket/Stream connections, so your NAS only needs outbound network access—no public IP, inbound HTTP callback, or fixed group webhook. Codex can be authenticated from the web console. The model selector uses the same account-specific catalog shown by Codex `/model`, and each profile only offers reasoning levels supported by its model. A no-SSH Docker workflow is included for ZSpace (极空间) NAS deployment and upgrades.
 
 ## 页面预览 / Screenshots
 
-### 飞书与钉钉长连接 / Feishu and DingTalk connections
+下方截图使用演示数据。
 
-![cpx messaging integrations](docs/images/console-integrations.png)
+### 飞书与钉钉绑定工作区 / Feishu and DingTalk workspace pairing
+
+![飞书与钉钉的连接状态和工作区绑定表单](docs/images/console-integrations.png)
 
 ### Codex 登录与多套模型配置 / Codex authentication and profiles
 
-![cpx Codex profiles](docs/images/console-codex.png)
+![Codex 登录状态和模型配置方案](docs/images/console-codex.png)
 
 ## 功能特性
 
-- **钉钉/飞书远程控制** - 使用官方 WebSocket/Stream 长连接收发机器人消息，无需公网回调
+- **飞书与钉钉会话工作台** - 用绑定码连接工作区，直接回复编号切换会话，从手机继续网页上已有的 Codex 会话
 - **Skill 插件系统** - 从 npm/local/git 安装插件，动态加载执行
 - **MCP 连接器** - 支持 stdio/websocket/http 三种传输协议连接外部 MCP 服务
 - **GitHub 远程操作** - 读取、修改、创建文件并自动创建 PR
@@ -57,7 +59,7 @@ cpx start --daemon
 
 浏览器访问 `http://localhost:3000/`。使用 `cpx status` 查看状态，使用 `cpx stop` 精准停止由当前 `CPX_HOME` 启动的实例。npm 安装默认把配置、数据库、日志和 PID 分别保存在 `~/.cpx/config`、`~/.cpx/data`、`~/.cpx/logs` 和 `~/.cpx/run`；可通过 `CPX_HOME` 或全局 `--home <目录>` 覆盖。相对运行路径始终相对于配置目录的父目录解析，不依赖执行命令时所在的工作目录。
 
-在开发机上运行 `make nas-docker-build` 或 `scripts/build-nas-image.sh`，默认构建 `linux/amd64` 的 `cpx:dev-nas-image` 并导出 `cpx-dev-nas-image.tar`。Make 入口清除大小写的 HTTP、HTTPS、ALL 代理环境变量，使用阿里云 apt 镜像和 npmmirror npm 源，并将 `~/.docker/bin` 加入 PATH。可用 `make nas-docker-build VERSION=<版本> PLATFORM=<平台>` 或 `scripts/build-nas-image.sh <版本> <平台>` 覆盖默认值。
+在极空间运行 cpx 时，参考[源码部署或镜像包导入步骤](#极空间-docker-部署)。
 
 从源码开发时使用：
 
@@ -150,17 +152,32 @@ cpx workspace add notes git@gitee.com:owner/notes.git --root ./my-workspace --pu
 
 ## 极空间 Docker 部署
 
-极空间 NAS 不需要开启 SSH。部署、更新和查看日志都通过极空间文件管理器与 Docker Compose 图形界面完成。可直接上传源代码构建，也可在开发机离线构建镜像后导入。详见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
+部署、更新和查看日志都可通过极空间文件管理器与 Docker Compose 图形界面完成。可在极空间从源码构建，也可在开发机构建镜像包后导入。完整流程见[极空间部署文档](docs/DEPLOYMENT.md)。
 
-源码部署快速步骤：
+### 导入镜像包
+
+在开发机的 cpx 仓库根目录执行以下命令。先在极空间系统信息确认处理器架构，ARM64 设备将平台参数改为 `linux/arm64`。
+
+```bash
+scripts/build-nas-image.sh dev-nas-image linux/amd64
+```
+
+命令生成 `cpx-dev-nas-image.tar`，镜像名是 `cpx:dev-nas-image`。也可以用 `make nas-docker-build` 构建同名镜像。Make 入口使用阿里云 apt 镜像和 npmmirror npm 源，并清除构建命令继承的 HTTP、HTTPS 和 ALL 代理环境变量。使用 Make 时通过 `VERSION` 和 `PLATFORM` 指定标签和平台。
+
+1. 通过极空间文件管理器将镜像包上传到项目的持久化目录。
+2. 打开「Docker → 镜像」，导入 tar 并核对镜像名。
+3. 首次部署时，按部署文档准备配置和数据目录，使用 `docker-compose.image.yml` 创建项目。将 Compose 的 `image` 设为刚导入的标签，例如 `cpx:dev-nas-image`。
+4. 更新已有项目时，先停止项目并备份挂载目录，再在 Compose 界面选择导入的镜像并重新创建容器。保留原来的 `config`、`data` 和 `logs` 挂载。
+
+### 源码部署
 
 1. 在电脑获取仓库源码，把完整 `cpx` 文件夹上传到 NAS 持久化目录
-2. 在极空间文件管理器中创建 `data/codex`、`data/repositories`、`data/workspaces` 和 `logs` 子目录；首次部署把 `config/*.example.yaml` 分别复制为同目录的 `config.yaml` 和 `permissions.yaml`
+2. 在极空间文件管理器中创建 `data/codex`、`data/repositories`、`data/workspaces` 和 `logs` 子目录。首次部署把 `config/config.example.yaml` 和 `config/permissions.example.yaml` 分别复制为同目录下的 `config.yaml` 和 `permissions.yaml`
 3. 打开“Docker → Compose → 新建项目”，项目存储位置选择上传后的 `cpx` 目录
 4. 导入或粘贴根目录 `docker-compose.yml`，确认后由极空间自动构建并启动
 5. 浏览器访问 `http://<NAS-IP>:3000`，在控制台连接 GitHub、Codex 和所需消息平台
 
-更新已经运行的实例时，先在极空间 Compose 页面停止项目并备份 `data`、`config`、`logs`；在电脑取得新源码后，通过极空间文件管理器覆盖程序文件，但绝不能覆盖或删除这三个持久化目录。由于本版本把消息平台切换为纯长连接，还需要在 Compose 编辑器中同步新版 `docker-compose.yml`，再选择“重新构建并重新创建”并查看健康状态与日志。不要选择“删除数据卷”。NAS 无法稳定访问软件源或资源有限时，可在开发机构建并导出镜像，通过极空间镜像页面导入后修改镜像标签、重新创建容器。完整步骤见 [更新已运行实例](docs/DEPLOYMENT.md#十更新)。
+更新源码部署的实例时，先在极空间 Compose 页面停止项目，备份并保留 `data`、`config` 和 `logs`。通过文件管理器更新程序文件，在 Compose 编辑器同步新版 `docker-compose.yml`，再重新构建并重新创建容器，查看健康状态和日志。完整步骤见[更新已运行实例](docs/DEPLOYMENT.md#十更新)。
 
 从旧消息配置升级后，在页面重新填写钉钉 Client ID/Client Secret 或飞书 App ID/App Secret；旧的 HTTP 回调地址、签名 Secret 和固定群 Webhook 环境变量不再使用。已有 `data/codex` 会继续保留 Codex 登录。
 
@@ -202,17 +219,40 @@ cpx update                         # 检查 npm 新版本
 
 ### 继续会话工作台的会话
 
-在「消息平台」启用需要的机器人，然后在机器人聊天中发送 `/whoami`，取得该平台的用户 ID。在 cpx 的 `config.yaml` 中补充以下字段，保留原有的应用凭据和启用状态。Docker 部署使用容器内的工作区路径。已经设置 `AGENT_WORKSPACE_DEFAULT_ROOT` 的实例可以沿用它作为工作区路径。
+同一台 cpx 上，网页、飞书和钉钉共用工作区的会话历史和 Codex 线程。每个聊天单独记住当前选中的会话。
 
-```yaml
-messagingWorkspaceRoot: "/path/to/digital-avatar"
-dingtalk:
-  workspaceUsers: ["钉钉机器人返回的用户 ID"]
-feishu:
-  workspaceUsers: ["飞书机器人返回的用户 ID"]
-```
+#### 首次绑定
 
-钉钉、飞书与网页共用该工作区的会话列表和 Codex 线程。在群聊中 @机器人，或直接私聊机器人。每个账号在每个聊天里可以单独选定当前会话。直接发送文本会继续所选会话，首次发消息会创建会话。完成后机器人在原聊天回复，网页会话中保留完整回复。
+1. 在网页打开目标工作区，然后进入「消息平台」，填写要使用的飞书或钉钉机器人的应用凭据，点击「保存并连接」。
+2. 在「绑定工作区」选择平台和工作区，点击「生成绑定码」，把网页给出的整条消息发到对应机器人私聊。绑定码 10 分钟内有效，只能使用一次。
+3. 机器人确认后，直接发送「查看会话」。也可以回到网页点击「检查绑定」，查看或撤销账号的绑定。
+
+飞书和钉钉各绑定一次，选择同一个工作区即可访问同一批会话。绑定关系保存在 cpx 的数据库里，保留数据目录后，重启或更换镜像仍然有效。更换机器人或平台账号、撤销绑定后需要重新绑定。已有 `messagingWorkspaceRoot` 和 `workspaceUsers` 配置继续兼容。
+
+#### 日常使用
+
+| 在私聊里发 | cpx 会做什么 |
+| --- | --- |
+| 「查看会话」 | 列出工作区会话，标题前显示本页编号，当前会话有标记 |
+| `2` | 切换到同一聊天最近一页列表里的第 2 条，下一条消息继续该会话 |
+| 「查看会话 2」 | 打开第 2 页，然后用新一页的编号选择 |
+| 「继续昨天查 NAS 的那条，帮我看一下日志」 | 查找并续接原会话。候选有多个时，回复编号或准确标题即可继续原请求 |
+| `新建会话 检查部署日志` | 创建会话并执行。聊天还没选中会话时，直接发需求也会创建 |
+| 「看看进度」或「停掉当前任务」 | 查看或停止当前会话的本轮任务 |
+
+编号显示在每条标题前，按该聊天最近一次收到的会话列表选择，有效期为 5 分钟。编号过期时，重新发送「查看会话」即可。
+
+处理中会在原消息上加表情，成功、失败或停止后移除。飞书使用「敲键盘」，钉钉使用电脑图案的「专注」。飞书表情需要应用具备「发送、删除消息表情回复」权限（`im:message.reactions:write_only`）。
+
+结果会回到发起任务的聊天。飞书使用原生富文本渲染 Markdown，钉钉保留粗体、链接和列表，表格转为列表、代码块转为引用。长回复在聊天里显示预览，完整内容保存在网页会话中。设置 `AGENT_WORKSPACE_CONSOLE_URL` 为可访问的 cpx 页面地址后，回复会附上对应会话的链接。
+
+#### 在私聊中使用 GitHub
+
+在 cpx 网页的「GitHub」连接账号后，已通过绑定码绑定的飞书和钉钉私聊会默认在工作区任务中使用该账号运行 `gh`。可访问的仓库和操作取决于连接时授予的权限。
+
+发「补齐缺的 GitHub 仓库」可预览清单里缺失的项目。在同一个聊天回复「确认克隆」，cpx 才会将列出的项目克隆到 `code/`。需要推送或开 Pull Request 时，可使用网页或下方的[独立 GitHub 任务入口](#github-任务入口)。
+
+#### 斜杠命令
 
 | 命令 | 用途 |
 | --- | --- |
@@ -223,7 +263,7 @@ feishu:
 | `/whoami` | 查看自己的平台用户 ID |
 | `/help` | 查看命令 |
 
-也可以用「新建会话」「查询所有会话」「切换会话」「继续会话」。工作区正在执行时，机器人会提示等待当前轮次结束。
+斜杠命令可作为备用入口。工作区正在执行时，机器人会提示正在执行的会话。
 
 ### GitHub 任务入口
 
