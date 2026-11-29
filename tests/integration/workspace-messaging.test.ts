@@ -228,14 +228,30 @@ if (prompt.startsWith('你是 cpx 会话意图分类器')) {
       { id, title: '浏览器发起的想法' },
     ]);
 
+    const feishuList = await system.processCommand('查看会话', feishu);
+    expect(feishuList.message).toContain('1. 开第二个会话\n2. 浏览器发起的想法（当前）');
+    expect(feishuList.message).not.toContain(alternate.storyId);
+    const dingList = await system.processCommand('/sessions', ding);
+    expect(dingList.message).toContain(`1. 开第二个会话（当前）\n   ${alternate.storyId}`);
+    expect((await system.processCommand('8', ding)).message).toContain('1 到 2');
+
+    const reordered = await web('run-story', { id, description: '网页更新会话排序' });
+    await system.getWebConsole().getStoryRunner().waitForRun(reordered.id);
+    expect((await web('sessions')).sessions[0].id).toBe(id);
+    expect(await system.processCommand('1', feishu)).toMatchObject({
+      success: true, message: expect.stringContaining('已切换到「开第二个会话」'),
+    });
+    expect(await system.processCommand('2', ding)).toMatchObject({
+      success: true, message: expect.stringContaining('已切换到「浏览器发起的想法」'),
+    });
+    expect(await web('latest-story-run', { knownRunId: reordered.id })).toBeNull();
+
     await system.stop();
     system = new AgentSystem(config);
     await system.start();
     system.setResultPusher(push);
-    expect((await waitForTurn('重启后继续，使用钉钉选中的会话', ding)).storyId).toBe(
-      alternate.storyId,
-    );
-    expect((await waitForTurn('飞书仍在第一个会话', feishu)).storyId).toBe(id);
+    expect((await waitForTurn('重启后继续，使用钉钉选中的会话', ding)).storyId).toBe(id);
+    expect((await waitForTurn('飞书继续按编号选中的会话', feishu)).storyId).toBe(alternate.storyId);
     expect((await system.processCommand('/new', ding)).message).toContain('下一条');
     expect((await waitForTurn('开始第三个会话', ding)).storyId).toMatch(/^session-/);
 

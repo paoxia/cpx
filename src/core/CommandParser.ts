@@ -305,7 +305,7 @@ function matchWorkspaceSession(text: string): Record<string, unknown> | undefine
   if (match) return { action: 'resume', id: match[1], prompt: match[2] };
   match = text.match(/^(?:\/switch|切换会话)(?:\s+(\S+)(?:\s+([\s\S]+))?)?$/i);
   if (match) return { action: 'switch', id: match[1], prompt: match[2] };
-  match = text.match(/^(?:\/sessions|查询(?:所有)?会话|列出(?:所有)?会话|所有会话)(?:\s+([\s\S]+))?$/i);
+  match = text.match(/^(?:\/sessions|(?:查看|查询|列出)(?:所有)?会话|所有会话)(?:\s+([\s\S]+))?$/i);
   if (match) return { action: 'list', page: match[1] };
   if (/^(?:\/whoami|查询身份)$/i.test(text)) return { action: 'identity' };
   return undefined;

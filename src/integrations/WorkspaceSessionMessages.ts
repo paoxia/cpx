@@ -65,6 +65,8 @@ export class WorkspaceSessionMessages {
       if (!stillAuthorized()) return reply('工作区授权已变化，请重新发送。', false);
       const pending = this.pending.get(pendingKey);
       this.pending.delete(pendingKey);
+      const selectionNumber = action === 'send' && pending?.choice.kind === 'session'
+        ? requestedSessionNumber(prompt) : undefined;
 
       if (action === 'send' && pending && pending.expiresAt > Date.now()) {
         if (/^(?:取消|算了|不用了)[。！!]?$/u.test(prompt)) return reply('已取消上次选择。');
@@ -86,13 +88,20 @@ export class WorkspaceSessionMessages {
           return { ...reply('已开始克隆确认的项目，完成后会在这里回复。'), data: { runId: jobId } };
         }
         if (pending.choice.kind === 'session') {
-          const index = pickSession(prompt, pending.choice.sessions);
+          const index = selectionNumber === undefined
+            ? pickSessionByTitle(prompt, pending.choice.sessions) : selectionNumber - 1;
           if (index !== undefined) {
+            if (index < 0 || index >= pending.choice.sessions.length) {
+              this.pending.set(pendingKey, pending);
+              return reply(`这个编号不在列表里。请回复 1 到 ${pending.choice.sessions.length} 之间的编号。`, false);
+            }
             action = pending.choice.action;
             storyId = pending.choice.sessions[index].id;
             prompt = pending.choice.prompt;
           }
         }
+      } else if (selectionNumber !== undefined) {
+        return reply('会话列表的编号已过期，请重新发送「查看会话」。', false);
       } else if (action === 'send' && /^(?:确认克隆|确认|取消)[。！!]?$/u.test(prompt)) {
         return reply('当前没有待确认的操作。');
       }
@@ -138,9 +147,12 @@ export class WorkspaceSessionMessages {
           if (!sessions.length) return reply('这个工作区还没有会话。你可以直接发一条需求来开始。');
           const pages = Math.ceil(sessions.length / pageSize);
           if (page > pages) return reply(`共有 ${pages} 页。`, false);
-          const rows = sessions.slice((page - 1) * pageSize, page * pageSize).map(({ id, title }) =>
-            `• ${title?.slice(0, 80) ?? id}${id === current ? '（当前）' : ''}${args.page || command.rawText.startsWith('/sessions') ? `\n  ${id}` : ''}`);
-          return reply([`工作区会话（${page}/${pages} 页）`, ...rows, '说「继续」加会话标题即可打开。'].join('\n'));
+          const listed = sessions.slice((page - 1) * pageSize, page * pageSize);
+          this.remember(pendingKey, { kind: 'session', action: 'switch', sessions: listed, prompt: '' });
+          const showIds = args.page || command.rawText.startsWith('/sessions');
+          const rows = listed.map(({ id, title }, index) =>
+            `${index + 1}. ${title?.slice(0, 80) ?? id}${id === current ? '（当前）' : ''}${showIds ? `\n   ${id}` : ''}`);
+          return reply([`工作区会话（${page}/${pages} 页）`, rows.join('\n'), '直接回复本页编号即可切换会话。'].join('\n\n'));
         }
         case 'current':
           return reply(`工作区：${basename(root)}\n当前会话：${sessions.find(item => item.id === current)?.title ?? '尚未选择'}`);
@@ -236,13 +248,16 @@ export class WorkspaceSessionMessages {
   }
 }
 
-function pickSession(message: string, sessions: SessionCandidate[]): number | undefined {
+function requestedSessionNumber(message: string): number | undefined {
+  const trimmed = message.trim().replace(/[。！!]+$/u, '').normalize('NFKC');
+  const digits = '一二三四五六七八九';
+  const numeric = trimmed.match(/^(?:第\s*)?(\d+|[一二三四五六七八九])(?:\s*[个条])?$/u)?.[1];
+  if (!numeric) return undefined;
+  return digits.includes(numeric) ? digits.indexOf(numeric) + 1 : Number(numeric);
+}
+
+function pickSessionByTitle(message: string, sessions: SessionCandidate[]): number | undefined {
   const trimmed = message.trim().replace(/[。！!]+$/u, '');
-  const numeric = trimmed.match(/^(?:第\s*)?([123一二三])(?:\s*[个条])?$/u)?.[1];
-  if (numeric) {
-    const index = '一二三'.includes(numeric) ? '一二三'.indexOf(numeric) : Number(numeric) - 1;
-    return index < sessions.length ? index : undefined;
-  }
   const matches = sessions.flatMap((session, index) => session.title === trimmed ? [index] : []);
   return matches.length === 1 ? matches[0] : undefined;
 }
