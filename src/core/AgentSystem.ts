@@ -105,6 +105,7 @@ export class AgentSystem {
   private webConsole: WebConsole;
   private workspaceSessionMessages: WorkspaceSessionMessages;
   private workspaceMessagingAccess: WorkspaceMessagingAccess;
+  private readonly processingReactions = new WeakMap<Command, () => Promise<void>>();
   private messagingCoordinator: MessagingCoordinatorRunner;
   private messagingTaskOrigins = new Map<string, MessagingTaskOrigin>();
   private messagingCoordinatorConversations = new Map<string, MessagingCoordinatorConversation>();
@@ -331,41 +332,49 @@ export class AgentSystem {
     const deliveryScope = command.name === 'workspace_session' && command.args.action !== 'pair'
       ? this.workspaceDeliveryScope(command)
       : undefined;
-    const result = await this.router.dispatch(command);
+    let completion: Promise<void> | undefined;
+    try {
+      const result = await this.router.dispatch(command);
 
-    this.auditLogger.record({
-      action: result.success ? 'command_completed' : 'command_failed',
-      userId: command.userId,
-      source: command.source,
-      commandId: command.id,
-      operation: command.name,
-      result: result.success ? 'success' : 'failure',
-      details: result.message,
-    });
+      this.auditLogger.record({
+        action: result.success ? 'command_completed' : 'command_failed',
+        userId: command.userId,
+        source: command.source,
+        commandId: command.id,
+        operation: command.name,
+        result: result.success ? 'success' : 'failure',
+        details: result.message,
+      });
 
-    if (result.success) {
-      this.eventBus.emit('command:completed', result);
-    } else {
-      this.eventBus.emit('command:failed', result);
-    }
+      if (result.success) {
+        this.eventBus.emit('command:completed', result);
+      } else {
+        this.eventBus.emit('command:failed', result);
+      }
 
-    // 推送结果到来源平台
-    if (userInfo.source !== 'cli' && this.resultPusher && !(result.data as { suppressReply?: boolean } | undefined)?.suppressReply) {
-      try {
-        const formatted = this.formatter.format(result, userInfo.source);
-        await this.resultPusher(userInfo.source, userInfo.userId, formatted, userInfo.replyRouteId);
-      } catch (err) {
-        this.logger.error(`结果推送失败: ${(err as Error).message}`);
+      // 推送结果到来源平台
+      if (userInfo.source !== 'cli' && this.resultPusher && !(result.data as { suppressReply?: boolean } | undefined)?.suppressReply) {
+        try {
+          const formatted = this.formatter.format(result, userInfo.source);
+          await this.resultPusher(userInfo.source, userInfo.userId, formatted, userInfo.replyRouteId);
+        } catch (err) {
+          this.logger.error(`结果推送失败: ${(err as Error).message}`);
+        }
+      }
+
+      const data = result.data;
+      if (command.name === 'workspace_session' && result.success &&
+          data && typeof data === 'object' && 'runId' in data && typeof data.runId === 'string') {
+        completion = this.pushWorkspaceSessionResult(command, data.runId, deliveryScope);
+      }
+      return result;
+    } finally {
+      const removeReaction = this.processingReactions.get(command);
+      if (removeReaction) {
+        if (completion) void completion.finally(removeReaction);
+        else void removeReaction();
       }
     }
-
-    const data = result.data;
-    if (command.name === 'workspace_session' && result.success &&
-        data && typeof data === 'object' && 'runId' in data && typeof data.runId === 'string') {
-      void this.pushWorkspaceSessionResult(command, data.runId, deliveryScope);
-    }
-
-    return result;
   }
 
   private messagingAppId(platform: WorkspaceMessagingPlatform): string {
@@ -397,11 +406,18 @@ export class AgentSystem {
     if (platformMessageId && !this.workspaceMessagingAccess.accept(source, app, platformMessageId)) {
       return { ...reply('这条消息已接收。'), data: { suppressReply: true } };
     }
+    if (platformMessageId) {
+      const removeReaction = source === 'feishu'
+        ? this.messagingIntegrations.startFeishuProcessingReaction(platformMessageId)
+        : this.messagingIntegrations.startDingTalkProcessingReaction(replyRouteId, platformMessageId);
+      if (removeReaction) this.processingReactions.set(command, removeReaction);
+    }
     const scope = this.workspaceDeliveryScope(command);
-    return this.workspaceSessionMessages.handle(
-      command, boundRoot ?? this.messagingWorkspaceRoot(), boundRoot ? [userId] : allowedUsers,
-      () => Boolean(scope && scope === this.workspaceDeliveryScope(command)),
-    );
+    return this.workspaceSessionMessages.handle(command, boundRoot ?? this.messagingWorkspaceRoot(),
+      boundRoot ? [userId] : allowedUsers, {
+        stillAuthorized: () => Boolean(scope && scope === this.workspaceDeliveryScope(command)),
+        useGitHub: () => Boolean(boundRoot && this.config.github.token?.trim()),
+      });
   }
 
   private workspaceDeliveryScope(command: Command): string | undefined {

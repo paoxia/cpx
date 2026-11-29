@@ -16,6 +16,7 @@ import { tmpdir } from 'os';
 import { delimiter, join } from 'path';
 import { expect, it, vi } from 'vitest';
 import { AgentSystem } from '../../src/core/AgentSystem';
+import { MessagingIntegrationManager } from '../../src/integrations/MessagingIntegrationManager';
 import { initializeWorkspace } from '../../src/workspace/Workspace';
 import { createLocalStory } from '../../src/workspace/Story';
 
@@ -40,6 +41,7 @@ const emit = (event) => console.log(JSON.stringify(event));
 if (prompt.startsWith('你是 cpx 会话意图分类器')) {
   if (!process.argv.includes('shell_tool') || !process.argv.includes('--ephemeral') || process.env.GH_TOKEN) process.exit(8);
   const {message, candidates} = JSON.parse(prompt.split('\\n').at(-1));
+  if (message === '意图识别失败示例') process.exit(2);
   const items = candidates.filter(candidate => (candidate.title || '').includes('NAS 历史'));
   let intent = {action:'send'};
   if (message === '继续 NAS 历史，检查设置') {
@@ -68,6 +70,9 @@ if (prompt.startsWith('你是 cpx 会话意图分类器')) {
   );
   chmodSync(codex, 0o700);
   vi.stubEnv('PATH', `${bin}${delimiter}${process.env.PATH}`);
+  const removeReaction = vi.fn(async () => {});
+  const startReaction = vi.spyOn(MessagingIntegrationManager.prototype, 'startFeishuProcessingReaction')
+    .mockReturnValue(removeReaction);
   let system: AgentSystem | undefined;
   try {
     const { root } = await initializeWorkspace(join(fixture, 'workspace'));
@@ -175,6 +180,8 @@ if (prompt.startsWith('你是 cpx 会话意图分类器')) {
     };
     const dingTurn = await waitForTurn('来自钉钉的普通消息', ding);
     expect(dingTurn).toMatchObject({ storyId: id, response: '已继续原线程' });
+    expect(dingTurn.logs.join(' ')).toContain('credential redaction fixture [REDACTED]');
+    expect(JSON.stringify(dingTurn)).not.toContain('ghp_cpx_fixture_only');
     await vi.waitFor(() =>
       expect(push).toHaveBeenCalledWith(
         'dingtalk',
@@ -185,8 +192,12 @@ if (prompt.startsWith('你是 cpx 会话意图分类器')) {
         ding.replyRouteId,
       ),
     );
-    const feishuTurn = await waitForTurn('继续浏览器发起的想法，检查日志', feishu);
+    const feishuTurn = await waitForTurn('继续浏览器发起的想法，检查日志', {
+      ...feishu, platformMessageId: 'feishu-success',
+    });
     expect(feishuTurn).toMatchObject({ storyId: id, response: '已继续原线程' });
+    expect(feishuTurn.logs.join(' ')).toContain('credential redaction fixture [REDACTED]');
+    expect(JSON.stringify(feishuTurn)).not.toContain('ghp_cpx_fixture_only');
     await vi.waitFor(() =>
       expect(push).toHaveBeenCalledWith(
         'feishu',
@@ -195,6 +206,8 @@ if (prompt.startsWith('你是 cpx 会话意图分类器')) {
         feishu.replyRouteId,
       ),
     );
+    expect(startReaction).toHaveBeenCalledWith('feishu-success');
+    await vi.waitFor(() => expect(removeReaction).toHaveBeenCalledTimes(1));
     const latest = await web('latest-story-run', { id, knownRunId: initial.id });
     expect(latest.turns.map((turn: { description: string }) => turn.description)).toEqual([
       '浏览器发起的想法',
@@ -254,14 +267,24 @@ if (prompt.startsWith('你是 cpx 会话意图分类器')) {
     expect(active.data).toHaveProperty('runId');
     const duplicate = await system.processCommand('保持运行用于停止验证', received);
     expect(duplicate.data).toEqual({suppressReply:true});
+    expect(startReaction.mock.calls).toEqual([['feishu-success'], ['duplicate-event']]);
+    expect(removeReaction).toHaveBeenCalledTimes(1);
     expect((await system.processCommand('看看进度', feishu)).message).toContain('正在执行');
     expect((await system.processCommand('停掉当前任务', feishu)).message).toContain('已停止');
     await system.getWebConsole().getStoryRunner().waitForRun((active.data as {runId:string}).runId);
+    await vi.waitFor(() => expect(removeReaction).toHaveBeenCalledTimes(2));
+    const failed = await system.processCommand('意图识别失败示例', {
+      ...feishu, platformMessageId: 'feishu-failure',
+    });
+    expect(failed.success).toBe(false);
+    expect(startReaction).toHaveBeenLastCalledWith('feishu-failure');
+    await vi.waitFor(() => expect(removeReaction).toHaveBeenCalledTimes(3));
     await web('revoke-messaging-binding', {platform:'feishu',userId:feishu.userId});
     expect((await system.processCommand('查询所有会话', feishu)).message).toContain('已撤销');
 
   } finally {
     await system?.stop();
+    startReaction.mockRestore();
     vi.unstubAllEnvs();
     rmSync(fixture, { recursive: true, force: true });
   }

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { basename } from 'path';
 import type { Command, CommandResult } from '../core/types';
+import { previewMarkdown } from '../core/MessageMarkdown';
 import type { StoryRunner } from '../workspace/StoryRunner';
 import { terminalStatuses } from '../workspace/WorkspaceSessions';
 import type { WorkspaceCloneTarget } from '../workspace/WorkspaceGitHubProjects';
@@ -35,8 +36,12 @@ export class WorkspaceSessionMessages {
   constructor(private readonly runner: StoryRunner, private readonly services: WorkspaceMessageServices = {}) {}
 
   async handle(
-    command: Command, root: string | undefined, allowedUsers: string[], stillAuthorized = () => true,
+    command: Command,
+    root: string | undefined,
+    allowedUsers: string[],
+    options: { stillAuthorized?: () => boolean; useGitHub?: () => boolean } = {},
   ): Promise<CommandResult> {
+    const { stillAuthorized = () => true, useGitHub } = options;
     const { id: commandId, source, userId, replyRouteId, args } = command;
     const reply = (message: string, success = true): CommandResult => ({ commandId, success, message });
     if ((source !== 'dingtalk' && source !== 'feishu') || !replyRouteId) {
@@ -188,7 +193,10 @@ export class WorkspaceSessionMessages {
         return reply(`「${title}」正在执行。可以查看当前会话进度，或等这一轮结束再发送。`, false);
       }
       if (!stillAuthorized()) return reply('工作区授权已变化，请重新发送。', false);
-      const run = await this.runner.start(root, prompt, storyId, { messaging: { routeKey, startNew: action === 'new' } });
+      const run = await this.runner.start(root, prompt, storyId, {
+        messaging: { routeKey, startNew: action === 'new' },
+        useGitHub: useGitHub?.(),
+      });
       return { ...reply(`已提交「${run.session?.title ?? '会话'}」，完成后会在这里回复。`), data: { runId: run.id } };
     } finally {
       this.routing.delete(pendingKey);
@@ -222,7 +230,8 @@ export class WorkspaceSessionMessages {
     if (/(?:no (?:session|conversation|rollout) found|thread .+ not found|找不到.*线程)/i.test(message)) {
       message = '原 Codex 线程暂时无法续接，原会话和历史仍可查看。可以另开会话，并引用这条会话里需要保留的上下文。';
     }
-    const body = message.length <= 1000 ? message : `${message.slice(0, 1000)}…\n\n完整内容请在 cpx 会话中查看。`;
+    const body = message.length <= 1000 ? message
+      : [previewMarkdown(message, 1000), '完整内容请在 cpx 会话中查看。'].filter(Boolean).join('\n\n');
     return link ? `${body}\n\n${link}` : body;
   }
 }

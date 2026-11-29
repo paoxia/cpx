@@ -2,6 +2,7 @@ import axios from 'axios';
 import { createLarkChannel, LarkChannel, LoggerLevel } from '@larksuiteoapi/node-sdk';
 import { DWClient, RobotMessage, TOPIC_ROBOT } from 'dingtalk-stream';
 import type { ParsedUserInfo } from '../core/CommandParser';
+import { formatDingTalkMarkdown } from '../core/MessageMarkdown';
 import type {
   CommandResult,
   CommandSource,
@@ -34,6 +35,9 @@ type CommandProcessor = (text: string, userInfo: ParsedUserInfo) => Promise<Comm
 interface DingTalkReplyRoute {
   sessionWebhook: string;
   expiresAt: number;
+  conversationId: string;
+  messageId: string;
+  robotCode: string;
 }
 
 /**
@@ -135,6 +139,57 @@ export class MessagingIntegrationManager {
     }
   }
 
+  startFeishuProcessingReaction(messageId: string): (() => Promise<void>) | undefined {
+    const channel = this.feishuChannel;
+    if (!channel) return undefined;
+
+    const reaction = channel.addReaction(messageId, 'Typing').catch((error) => {
+      this.logger.warn(`添加飞书「敲键盘」表情失败: ${errorMessage(error)}`);
+      return undefined;
+    });
+    return async () => {
+      const reactionId = await reaction;
+      if (!reactionId) return;
+      try {
+        await channel.removeReaction(messageId, reactionId);
+      } catch (error) {
+        this.logger.warn(`移除飞书「敲键盘」表情失败: ${errorMessage(error)}`);
+      }
+    };
+  }
+
+  startDingTalkProcessingReaction(replyRouteId: string, messageId: string): (() => Promise<void>) | undefined {
+    const client = this.dingTalkClient;
+    const route = this.dingTalkRoutes.get(replyRouteId);
+    if (!client || !route?.conversationId || route.messageId !== messageId) return undefined;
+
+    const update = async (action: 'reply' | 'recall') => {
+      try {
+        const token = await client.getAccessToken();
+        const { data } = await axios.post<{ success?: boolean }>(
+          `https://api.dingtalk.com/v1.0/robot/emotion/${action}`,
+          {
+            robotCode: route.robotCode,
+            openConversationId: route.conversationId,
+            openMsgId: messageId,
+            emotionType: 1,
+            emotionName: '专注',
+          },
+          { timeout: 5_000, headers: { 'x-acs-dingtalk-access-token': token } },
+        );
+        if (data?.success !== true) throw new Error('钉钉未确认表情操作成功');
+        return true;
+      } catch (error) {
+        this.logger.warn(`${action === 'reply' ? '添加' : '移除'}钉钉「专注」表情失败: ${errorMessage(error)}`);
+        return false;
+      }
+    };
+    const added = update('reply');
+    return async () => {
+      if (await added) await update('recall');
+    };
+  }
+
   private async startDingTalk(): Promise<void> {
     if (!this.dingtalkConfig.enabled) {
       this.statuses.dingtalk = this.baseStatus('dingtalk');
@@ -170,6 +225,9 @@ export class MessagingIntegrationManager {
         this.dingTalkRoutes.set(replyRouteId, {
           sessionWebhook: message.sessionWebhook,
           expiresAt: message.sessionWebhookExpiredTime,
+          conversationId: message.conversationId,
+          messageId: message.msgId,
+          robotCode: message.robotCode || appId,
         });
         this.statuses.dingtalk = {
           ...this.statuses.dingtalk,
@@ -303,7 +361,11 @@ export class MessagingIntegrationManager {
       throw new Error('钉钉会话回复地址已过期，请重新向机器人发送一条消息');
     }
     const accessToken = await client.getAccessToken();
-    await axios.post(route.sessionWebhook, message, {
+    const payload = message as { msgtype?: string; markdown?: { text?: string } } | undefined;
+    const body = payload?.msgtype === 'markdown' && typeof payload.markdown?.text === 'string'
+      ? { ...payload, markdown: { ...payload.markdown, text: formatDingTalkMarkdown(payload.markdown.text) } }
+      : message;
+    await axios.post(route.sessionWebhook, body, {
       timeout: 10_000,
       headers: {
         'Content-Type': 'application/json',
@@ -316,8 +378,7 @@ export class MessagingIntegrationManager {
     const chatId = this.feishuRoutes.get(userId);
     const channel = this.feishuChannel;
     if (!chatId || !channel) throw new Error('没有可用的飞书会话，请先向机器人发送一条消息');
-    const text = extractText(message);
-    await channel.send(chatId, { text });
+    await channel.send(chatId, { markdown: extractText(message) });
   }
 
   private isDingTalkConfigured(): boolean {
