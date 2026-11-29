@@ -48,7 +48,7 @@ Feishu and DingTalk use their official WebSocket/Stream connections, so your NAS
 
 ## 快速开始
 
-正式发布到 npm 后，先安装 Codex CLI，再安装 cpx：
+通过 npm 安装 Codex CLI 和 cpx：
 
 ```bash
 npm install -g @openai/codex @paoxia/cpx
