@@ -32,6 +32,7 @@ import {
   cloneWorkspace,
   initializeWorkspace,
   inspectWorkspace,
+  workspaceProjectDirectory,
   type Workspace,
 } from './workspace/Workspace';
 
@@ -260,8 +261,9 @@ function compareVersions(left: string, right: string): number {
 
 function printWorkspace(workspace: Workspace): void {
   console.log(`工作区: ${workspace.root} (${workspace.branch})`);
+  const directory = workspaceProjectDirectory(workspace.root);
   for (const project of workspace.projects) {
-    const status = project.present ? '在 code/ 中' : '待克隆';
+    const status = project.present ? `在 ${directory}/ 中` : '待克隆';
     const remote = project.remote ? ` ${project.remote}` : '';
     console.log(`- ${project.name} (${status})${remote}`);
   }
@@ -368,12 +370,12 @@ export function createProgram(): Command {
     .action(async (remote: string, path: string) => printWorkspace(await cloneWorkspace(remote, path)));
   workspace
     .command('add <name> [remote]')
-    .description('登记 code 下的本地仓库或克隆远端项目')
+    .description('登记工作区项目目录下的本地仓库或克隆远端项目')
     .option('--root <path>', '工作区根目录', '.')
     .requiredOption('--purpose <text>', '项目职能')
     .action(async (name: string, remote: string | undefined, options: { root: string; purpose: string }) => {
       const project = await addWorkspaceProject(options.root, name, options.purpose, remote);
-      console.log(`已登记项目: code/${project.name}`);
+      console.log(`已登记项目: ${workspaceProjectDirectory(options.root)}/${project.name}`);
     });
 
   program

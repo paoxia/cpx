@@ -170,6 +170,7 @@ describe('WebConsole', () => {
     const requests: string[] = [];
     const file = (content: string) => ({ type: 'file', encoding: 'base64', content: Buffer.from(content).toString('base64') });
     const contents: Record<string, unknown> = {
+      '': [{ type: 'dir', name: 'repo' }, { type: 'dir', name: 'story' }],
       'README.md': file('# 工作区'),
       'AGENTS.md': file('# 规约'),
       'repos.txt': file('notes git@github.com:octocat/notes.git\n'),
@@ -191,7 +192,7 @@ describe('WebConsole', () => {
             get: async <T>(url: string, params?: Record<string, unknown>) => {
               requests.push(url);
               if (url === '/repos/octocat/desktop/branches/main') return { commit: { sha: revision } } as T;
-              const path = url.replace('/repos/octocat/desktop/contents/', '');
+              const path = url.replace(/^\/repos\/octocat\/desktop\/contents\/?/, '');
               expect(params?.ref).toBe(revision);
               if (!(path in contents)) throw new GitHubError('Not Found', 404);
               return contents[path] as T;
@@ -209,6 +210,12 @@ describe('WebConsole', () => {
       projects: [{ name: 'notes', present: false, remote: 'git@github.com:octocat/notes.git' }],
     } });
     expect(await submit('github-story', { id })).toMatchObject({ status: 200, body: { id, content: '# 示例需求' } });
+    expect(await submit('github-tree', { directory: '' })).toMatchObject({ status: 200, body: {
+      entries: [{ type: 'directory', name: 'repo' }, { type: 'directory', name: 'story' }],
+    } });
+    expect(await submit('github-tree', { directory: 'repo' })).toMatchObject({ status: 200, body: {
+      entries: [{ type: 'link', name: 'notes', repository: true, url: 'https://github.com/octocat/notes' }],
+    } });
     expect(await submit('github-tree', { directory: `story/${id}` })).toMatchObject({
       status: 200, body: { entries: [{ type: 'file', name: '说明.md', storyId: id }] },
     });

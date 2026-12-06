@@ -186,7 +186,7 @@ export class WorkspaceSessionMessages {
           if (!targets.length) return reply('这个工作区没有待克隆的 GitHub 清单项目。');
           if (targets.length > 30) return reply('待克隆项目超过 30 个，请在 cpx 工作区检查清单后分批处理。', false);
           this.remember(pendingKey, { kind: 'clone', targets });
-          return reply(['将把以下仓库克隆到当前工作区的 code/：',
+          return reply(['将把以下仓库克隆到当前工作区的项目目录：',
             ...targets.map(({ name, repository }) => `• ${name} ← ${repository}`),
             '回复「确认克隆」开始，或回复「取消」。'].join('\n'));
         }

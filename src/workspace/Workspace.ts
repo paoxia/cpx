@@ -165,6 +165,16 @@ export function workspaceProjects(content: string, present = new Set<string>()):
   });
 }
 
+export function workspaceProjectDirectory(root: string): 'repo' | 'code' {
+  const repoEntry = lstatSync(join(root, 'repo'), { throwIfNoEntry: false });
+  const directory = repoEntry ? 'repo' : 'code';
+  const entry = repoEntry ?? lstatSync(join(root, 'code'), { throwIfNoEntry: false });
+  if (entry && !entry.isDirectory()) {
+    throw new Error(`${directory} 必须是工作区内的普通目录`);
+  }
+  return directory;
+}
+
 export async function inspectWorkspace(path: string, scanProjects = true): Promise<Workspace> {
   const root = realpathSync(path);
   if (
@@ -176,13 +186,11 @@ export async function inspectWorkspace(path: string, scanProjects = true): Promi
   workspaceFile(root, 'README.md');
   workspaceFile(root, 'AGENTS.md');
   const manifest = workspaceFile(root, 'repos.txt');
-  const code = join(root, 'code');
-  const codeEntry = lstatSync(code, { throwIfNoEntry: false });
-  if (codeEntry && !codeEntry.isDirectory()) throw new Error('code 必须是工作区内的普通目录');
+  const projectsPath = join(root, workspaceProjectDirectory(root));
   const present = new Set<string>();
-  if (codeEntry && scanProjects) {
-    for (const entry of readdirSync(code, { withFileTypes: true })) {
-      if (entry.isDirectory() && (await isRepository(join(code, entry.name))))
+  if (scanProjects && lstatSync(projectsPath, { throwIfNoEntry: false })?.isDirectory()) {
+    for (const entry of readdirSync(projectsPath, { withFileTypes: true })) {
+      if (entry.isDirectory() && (await isRepository(join(projectsPath, entry.name))))
         present.add(entry.name);
     }
   }
@@ -283,8 +291,8 @@ function appendLine(content: string, line: string): string {
   return `${content}${separator}${line}${newline}`;
 }
 
-function projectReadme(readme: string, name: string, purpose: string): string {
-  const link = `./code/${name}`;
+function projectReadme(readme: string, directory: string, name: string, purpose: string): string {
+  const link = `./${directory}/${name}`;
   if (readme.includes(`](${link}/`) || readme.includes(`](${link})`)) return readme;
   const description = purpose.replace(/[\\`*_[\]<>!&]/g, '\\$&');
   const item = `- [${name}](${link}/) · ${description}`;
@@ -323,12 +331,12 @@ export async function cloneRegisteredWorkspaceProject(
   if (manifest.get(name) !== expectedRemote || !PROJECT_NAME.test(name) || name.endsWith('.')) {
     throw new Error('项目清单已变化，请重新确认。');
   }
-  const code = join(root, 'code');
-  const destination = join(code, name);
+  const projectsPath = join(root, workspaceProjectDirectory(root));
+  const destination = join(projectsPath, name);
   const current = lstatSync(destination, { throwIfNoEntry: false });
   if (current?.isDirectory() && await isRepository(destination)) return;
   if (current) throw new Error('已有同名目录，请在工作区检查。');
-  mkdirSync(code, { recursive: true });
+  mkdirSync(projectsPath, { recursive: true });
   await prepareDirectory(destination, async (staging) => {
     await git(['clone', '--', httpsRemote, '.'], staging, '克隆失败，请检查网络和仓库授权。', environment);
   });
@@ -359,8 +367,9 @@ export async function addWorkspaceProject(
     const manifestContent = workspaceFile(root, 'repos.txt');
     const manifest = readManifest(manifestContent);
     const registered = manifest.get(name);
-    const code = join(root, 'code');
-    const target = join(code, name);
+    const projectDirectory = workspaceProjectDirectory(root);
+    const projectsPath = join(root, projectDirectory);
+    const target = join(projectsPath, name);
     const entry = lstatSync(target, { throwIfNoEntry: false });
     if (entry && (!entry.isDirectory() || !(await isRepository(target)))) {
       throw new Error('同名路径已存在且不是独立 Git 仓库，已有内容已保留');
@@ -376,14 +385,14 @@ export async function addWorkspaceProject(
       throw new Error('已登记的地址或本地仓库 origin 与所选地址不同');
     }
     if (!entry) {
-      if (!nextRemote) throw new Error('请提供克隆地址，或将已有本地 Git 仓库放到 code 下');
+      if (!nextRemote) throw new Error(`请提供克隆地址，或将已有本地 Git 仓库放到 ${projectDirectory} 下`);
       requireRemote(nextRemote);
-      mkdirSync(code, { recursive: true });
+      mkdirSync(projectsPath, { recursive: true });
       await prepareDirectory(target, async (staging) => {
         await git(['clone', '--', nextRemote, '.'], staging, '克隆项目失败，请检查地址和凭据');
       });
     }
-    updateWorkspaceFile(root, 'README.md', readme, projectReadme(readme, name, purpose.trim()));
+    updateWorkspaceFile(root, 'README.md', readme, projectReadme(readme, projectDirectory, name, purpose.trim()));
     if (nextRemote && !registered) {
       updateWorkspaceFile(
         root,

@@ -16,10 +16,12 @@ import { pathToFileURL } from 'url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addWorkspaceProject,
+  cloneRegisteredWorkspaceProject,
   cloneWorkspace,
   initializeWorkspace,
   inspectWorkspace,
 } from '../../../src/workspace/Workspace';
+import { listWorkspaceDirectory } from '../../../src/workspace/WorkspaceTree';
 
 let temporary: string;
 
@@ -97,13 +99,19 @@ describe('digital-avatar 工作区', () => {
     expect(git(project, 'status', '--short')).toBe('?? local.md');
   });
 
-  it('通过非 GitHub 克隆地址接入根仓库和项目，保留独立历史', async () => {
+  it.each(['code', 'repo'])('通过非 GitHub 地址接入使用 %s 的工作区，保留项目历史', async (directory) => {
     // 通过 Git 的 URL 映射使用本地 fixture，覆盖通用远端流程而无需联网。
     const prefix = 'https://git.example.test/';
     vi.stubEnv('GIT_CONFIG_COUNT', '1');
     vi.stubEnv('GIT_CONFIG_KEY_0', `url.${pathToFileURL(`${temporary}/`).href}.insteadOf`);
     vi.stubEnv('GIT_CONFIG_VALUE_0', prefix);
     const base = await initializeWorkspace(join(temporary, 'source'));
+    if (directory === 'repo') {
+      mkdirSync(join(base.root, 'repo'));
+      writeFileSync(join(base.root, 'repo', '.gitkeep'), '');
+      writeFileSync(join(base.root, '.gitignore'), '/repo/?*\n!/repo/.gitkeep\n');
+      appendFileSync(join(base.root, 'repos.txt'), `beta ${prefix}project\n`);
+    }
     git(base.root, 'config', 'user.name', 'Workspace Owner');
     commitFixture(base.root);
     const sourceProject = join(temporary, 'project');
@@ -119,20 +127,28 @@ describe('digital-avatar 工作区', () => {
     );
     const remote = `${prefix}project`;
     await addWorkspaceProject(copy.root, 'alpha', '示例项目', remote);
-    expect((await inspectWorkspace(copy.root)).projects).toEqual([
+    expect((await inspectWorkspace(copy.root)).projects).toContainEqual(
       { name: 'alpha', present: true, remote },
-    ]);
-    const clonedProject = join(copy.root, 'code', 'alpha');
+    );
+    const clonedProject = join(copy.root, directory, 'alpha');
     expect(git(clonedProject, 'branch', '--show-current')).toBe('master');
     expect(git(clonedProject, 'rev-parse', 'HEAD')).toBe(git(sourceProject, 'rev-parse', 'HEAD'));
     expect(readFileSync(join(copy.root, 'repos.txt'), 'utf8')).toContain(`alpha ${remote}\n`);
+    expect(readFileSync(join(copy.root, 'README.md'), 'utf8')).toContain(`./${directory}/alpha/`);
+    expect(await listWorkspaceDirectory(copy.root, directory)).toContainEqual({
+      type: 'directory', name: 'alpha', repository: true,
+    });
     await expect(
       addWorkspaceProject(copy.root, 'alpha', '示例项目', `${prefix}other`),
     ).rejects.toThrow('地址不同');
     await expect(
       addWorkspaceProject(copy.root, 'missing', '示例项目', `${prefix}missing`),
     ).rejects.toThrow('克隆项目失败');
-    expect(readdirSync(join(copy.root, 'code'))).toEqual(['alpha']);
+    expect(readdirSync(join(copy.root, directory)).filter((name) => name !== '.gitkeep')).toEqual(['alpha']);
+    if (directory === 'repo') {
+      await cloneRegisteredWorkspaceProject(copy.root, 'beta', remote, remote, process.env);
+      expect(git(join(copy.root, directory, 'beta'), 'rev-parse', 'HEAD')).toBe(git(sourceProject, 'rev-parse', 'HEAD'));
+    }
   });
 
   it('拒绝覆盖已有路径和在项目清单登记包含凭据的地址', async () => {

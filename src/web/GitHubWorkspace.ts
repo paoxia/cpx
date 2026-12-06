@@ -74,7 +74,7 @@ export async function listGitHubWorkspaceDirectory(
   const revision = await mainRevision(client, repository);
   const parts = workspaceDirectoryParts(directory);
   const base = `https://github.com/${repository}`;
-  if (directory === 'code') {
+  if (directory === 'repo' || directory === 'code') {
     const manifest = fileText(await readContent(client, repository, revision, 'repos.txt')) || '';
     return workspaceProjects(manifest).map(({ name, remote }) => {
       const github = remote?.match(
@@ -107,7 +107,7 @@ export async function listGitHubWorkspaceDirectory(
       ...(name === document && type === 'file' ? { storyId: recordId } : {}),
     };
   });
-  if (!directory && !result.some(({ name }) => name === 'code'))
+  if (!directory && !result.some(({ name }) => name === 'repo' || name === 'code'))
     result.push({ name: 'code', type: 'directory' });
   return sortWorkspaceEntries(result);
 }
