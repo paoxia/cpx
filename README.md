@@ -129,7 +129,7 @@ Docker/NAS 部署时，默认无需手动配置令牌。在极空间文件管理
 
 选择「GitHub」，输入 `owner/repo`、GitHub HTTPS/SSH 地址，或从已连接账号的授权仓库中选择。cpx 使用 HTTPS 和 GitHub 页已连接的凭据，将根仓库的 `main` 克隆到数据库旁的 `workspaces/<owner>/<repo>`（NAS 默认 `/app/data/workspaces/<owner>/<repo>`），然后直接进入本地会话工作台。无需为容器配置 GitHub SSH Key。再次选择同一仓库时复用已有目录并保留未提交改动；同名目录属于其他仓库时拒绝覆盖。项目清单中的子仓库继续按工作区规约初始化或逐项接入。通用 Git 克隆保留在 CLI 的 `workspace clone` 中。
 
-首页是「会话工作台」。左侧可在「会话」和「目录结构」之间切换。在「目录结构」中展开 `code/`、`story/` 或 `archive/`，点击文件在右侧预览。预览支持不超过 1 MiB 的文本、PNG、JPEG、GIF 和 WebP，适用于本地和 GitHub 工作区。切回「会话」即可继续当前对话和草稿。 本地目录树在显示时自动刷新根目录和已展开的目录，保留展开状态。执行克隆时，新目录会陆续出现。
+首页是「会话工作台」。左侧可在「会话」和「目录结构」之间切换。在「目录结构」中展开项目目录、`story/` 或 `archive/`，点击文件在右侧预览。预览支持不超过 1 MiB 的文本、PNG、JPEG、GIF 和 WebP，适用于本地和 GitHub 工作区。切回「会话」即可继续当前对话和草稿。 本地目录树在显示时自动刷新根目录和已展开的目录，保留展开状态。执行克隆时，新目录会陆续出现。
 
 打开本地工作区后，在输入框描述想法即可执行。新会话默认从工作区根目录开始，标题取第一条消息，不自动创建 Story 或需求说明；只有用户明确要求时，Codex 才按工作区规约创建。页面显示对话和执行状态，日志按需展开，会话列表支持搜索。标题、消息、回复和 Codex 线程 ID 保存在工作区 Git 元数据中的本地数据库；重启后可查看历史并续接原线程。旧版已经绑定 Story 的会话继续兼容，原文件保留。按 Enter 发送，按 Shift+Enter 换行。
 
@@ -146,7 +146,7 @@ cpx workspace clone git@gitee.com:owner/workspace.git ./work-copy
 cpx workspace add notes git@gitee.com:owner/notes.git --root ./my-workspace --purpose 知识笔记
 ```
 
-新工作区从 `main` 开始，包含 `README.md`、`AGENTS.md`、`repos.txt`、`code/`、`story/` 和 `archive/`。初始化和克隆接受空目录或其父目录下尚未存在的路径。已有工作区在 `main` 时可以直接查看，`show --json` 可列出本地项目和待克隆的项目。登记已放在 `code/<项目名>/` 下的独立 Git 仓库时，可省略克隆地址。
+新工作区从 `main` 开始，包含 `README.md`、`AGENTS.md`、`repos.txt`、`code/`、`story/` 和 `archive/`。初始化和克隆接受空目录或其父目录下尚未存在的路径。已有工作区在 `main` 时可以直接查看，`show --json` 可列出本地项目和待克隆的项目。项目目录按工作区选择，有 `repo/` 时使用 `repo/`，其余使用 `code/`。登记已在该目录下的独立 Git 仓库时，可省略克隆地址。
 
 项目登记更新根仓库的项目导航和远端清单，Git 克隆使用本机的 SSH 凭据或 Git 凭据助手。根仓库的模板与登记记录作为本地文件供用户检查、提交和推送。会话工作台使用服务所在机器的 Codex 登录和模型配置。
 
@@ -250,7 +250,7 @@ cpx update                         # 检查 npm 新版本
 
 在 cpx 网页的「GitHub」连接账号后，已通过绑定码绑定的飞书和钉钉私聊会默认在工作区任务中使用该账号运行 `gh`。可访问的仓库和操作取决于连接时授予的权限。
 
-发「补齐缺的 GitHub 仓库」可预览清单里缺失的项目。在同一个聊天回复「确认克隆」，cpx 才会将列出的项目克隆到 `code/`。需要推送或开 Pull Request 时，可使用网页或下方的[独立 GitHub 任务入口](#github-任务入口)。
+发「补齐缺的 GitHub 仓库」可预览清单里缺失的项目。在同一个聊天回复「确认克隆」，cpx 才会将列出的项目克隆到工作区的项目目录。需要推送或开 Pull Request 时，可使用网页或下方的[独立 GitHub 任务入口](#github-任务入口)。
 
 #### 斜杠命令
 

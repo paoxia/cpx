@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { findStoryDocument, storyIdForDirectory } from './Story';
-import { inspectWorkspace } from './Workspace';
+import { inspectWorkspace, workspaceProjectDirectory } from './Workspace';
 
 export interface WorkspaceTreeEntry {
   name: string;
@@ -41,11 +41,11 @@ export async function listWorkspaceDirectory(
   path: string,
   directory: string,
 ): Promise<WorkspaceTreeEntry[]> {
-  const workspace = await inspectWorkspace(path, directory === 'code');
+  const workspace = await inspectWorkspace(path, directory === 'repo' || directory === 'code');
   const parts = workspaceDirectoryParts(directory);
   const target = localWorkspaceDirectory(workspace.root, parts);
   const repositories = new Set(
-    directory === 'code'
+    directory === workspaceProjectDirectory(workspace.root)
       ? workspace.projects.filter((project) => project.present).map((project) => project.name)
       : [],
   );

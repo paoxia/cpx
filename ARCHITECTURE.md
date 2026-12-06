@@ -51,7 +51,7 @@ cpx 是一个运行在单个 Node.js 进程中的 TypeScript 应用，可通过 
 | `src/mcp/`            | JSON-RPC 2.0 与 stdio、WebSocket、HTTP 三种 MCP 传输                                |
 | `src/agents/`         | 运行消息协调 Codex；同步仓库缓存、创建 worktree、持续运行任务 Codex 并按授权更新 PR |
 | `src/web/`、`public/` | 控制台静态资源、模型设置和任务 HTTP API                                             |
-| `src/workspace/`      | CLI 和控制台共用的工作区初始化、只读检查、通用 Git 克隆和 `code/` 项目登记           |
+| `src/workspace/`      | CLI 和控制台共用的工作区初始化、只读检查、通用 Git 克隆和子项目登记                   |
 | `src/permissions/`    | 命令黑名单、Git 分支规则、危险操作确认和审计记录                                    |
 | `src/storage/`        | SQLite 连接与幂等建表迁移                                                           |
 | `src/utils/`          | 日志、HTTP、重试和错误类型                                                          |
@@ -77,7 +77,7 @@ GitHub 页在没有凭据时返回并展示预填权限的 fine-grained PAT 创�
 
 ## 配置与状态
 
-`cpx workspace` 与控制台的 `/api/console/workspace` 共用工作区服务，直接读取用户指定的 Git 工作区目录。服务异步执行 Git 子进程，控制台可同时处理其他请求。`README.md` 和 `repos.txt` 分别维护项目导航与远端清单，`code/` 下是各自管理提交的独立仓库。工作区信息从文件系统重建。
+`cpx workspace` 与控制台的 `/api/console/workspace` 共用工作区服务，直接读取用户指定的 Git 工作区目录。服务异步执行 Git 子进程，控制台可同时处理其他请求。`README.md` 和 `repos.txt` 分别维护项目导航与远端清单。服务优先使用 `repo/` 扫描和登记独立仓库，缺少 `repo/` 时使用 `code/`。工作区信息从文件系统重建。
 
 `AgentSystem` 通过 `WorkspaceWebToken` 为远程工作区入口解析访问令牌。环境变量优先；未设置时用加密随机数生成，独占创建数据库旁的 `workspace-web-token` 并在重启时读取。仅监听回环地址时保留原有本机访问检查。`WorkspaceRoutes` 继续对工作区请求校验 Bearer Token，公开状态 API 不返回令牌。
 
